@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling>=1.24.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "orca-cli"
+version = "0.1.0"
+description = "Agent-first CLI for OrcaSlicer Nightly's 242-command MCP server, offline .3mf inspection, parametric CAD, and read-only Bambu Lab H2C QA."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Studio" }]
+keywords = ["orcaslicer", "3d-printing", "mcp", "3mf", "bambu-lab", "h2c", "cad", "cli"]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+orca-cli = "orca_cli.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/orca_cli"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/orca_cli/data/command_catalog.json" = "orca_cli/data/command_catalog.json"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
