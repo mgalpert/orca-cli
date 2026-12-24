@@ -5,12 +5,12 @@ build-backend = "hatchling.build"
 [project]
 name = "orca-cli"
 version = "0.1.0"
-description = "Agent-first CLI for OrcaSlicer Nightly's 242-command MCP server, offline .3mf inspection, parametric CAD, and read-only Bambu Lab H2C QA."
+description = "Zero-dependency agent-first CLI for OrcaSlicer 2.6+ native MCP (242 commands), offline .3mf inspection, parametric CAD, and pre-print QA."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-authors = [{ name = "Studio" }]
-keywords = ["orcaslicer", "3d-printing", "mcp", "3mf", "bambu-lab", "h2c", "cad", "cli"]
+authors = [{ name = "mgalpert" }]
+keywords = ["orcaslicer", "3d-printing", "mcp", "3mf", "cad", "cli", "ai-agents"]
 dependencies = []
 
 [project.optional-dependencies]
