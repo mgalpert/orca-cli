@@ -63,39 +63,20 @@ def _dismiss_unsaved_changes_dialogs(client: OrcaMcpClient) -> list[str]:
 
 
 def open_project_clean(client: OrcaMcpClient, path: str | Path) -> dict[str, Any]:
-    """Open a `.3mf` project cleanly, auto-discarding any preset-modified `UnsavedChangesDialog`."""
-    _dismiss_unsaved_changes_dialogs(client)
-    res = client.call(
+    """Open a `.3mf` project cleanly, using OrcaSlicer's native `dialog_auto_answer` for preset-modified dialogs."""
+    try:
+        client.call(
+            "dialog_auto_answer",
+            {"rules": [{"match": "unsaved changes", "button": "Discard"}]},
+            wait=False,
+        )
+    except McpError:
+        _dismiss_unsaved_changes_dialogs(client)
+    return client.call(
         "project_open",
         {"path": str(path), "discard_changes": True, "silent": True},
-        wait=False,
+        wait=True,
     )
-    if isinstance(res, dict) and res.get("job"):
-        job_id = str(res["job"])
-        deadline = time.monotonic() + 120.0
-        while time.monotonic() < deadline:
-            waited = client.call("app_wait", {"for": "job", "job": job_id, "timeout_s": 2}, wait=False)
-            status = waited.get("status")
-            if status == "blocked_by_dialog":
-                dismissed = _dismiss_unsaved_changes_dialogs(client)
-                if dismissed:
-                    continue
-                raise McpError(
-                    f"project_open: blocked by dialog {waited.get('dialog_title')!r} (job {job_id})",
-                    waited,
-                )
-            if status in ("running", "timeout", None):
-                _dismiss_unsaved_changes_dialogs(client)
-                continue
-            if status == "failed":
-                raise McpError(waited.get("error") or f"project_open failed (job {job_id})", waited)
-            if status == "done":
-                _dismiss_unsaved_changes_dialogs(client)
-                return waited.get("result") if isinstance(waited.get("result"), dict) else waited
-            return waited
-        raise McpError(f"Timed out waiting for project_open job {job_id}")
-    _dismiss_unsaved_changes_dialogs(client)
-    return res
 
 
 def run_slice_workflow(
