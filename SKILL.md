@@ -5,7 +5,7 @@ description: Agent-first CLI driving OrcaSlicer Nightly's 242-command native MCP
 
 # `orca-cli` Skill
 
-`orca-cli` is a zero-dependency, agent-first CLI installed at `/Users/studio/.local/bin/orca-cli` (repo: `/Users/studio/Projects/orca-cli`) that unifies:
+`orca-cli` is a zero-dependency, agent-first CLI (typically installed on `PATH` at `~/.local/bin/orca-cli`, repo: `https://github.com/mgalpert/orca-cli`) that unifies:
 1. **OrcaSlicer Nightly's 242-command native MCP server** (JSON-RPC 2.0 over HTTP, automatic unlisted `tool_call` routing for all 102 Design CAD commands, automatic `app_wait` job polling).
 2. **Pure-offline `.3mf` analysis & H2C QA audits** (works even when OrcaSlicer is not installed or running).
 3. **Strictly read-only Bambu Lab H2C live telemetry** via `bambu-pp-cli` (nozzle inventory, AMS trays & remaining weight, active print errors).
@@ -13,7 +13,7 @@ description: Agent-first CLI driving OrcaSlicer Nightly's 242-command native MCP
 ## Critical Safety Rules
 
 - **NEVER start a physical print automatically.** `orca-cli send` defaults to `--dry-run` and NEVER clicks Start Print. Even with `--via orca --no-dry-run --confirm`, it only opens OrcaSlicer's Send dialog for human review; with `--via bambu-studio --no-dry-run --open`, it opens the `.3mf` in Bambu Studio for the user.
-- **NEVER print, log, or embed `BAMBU_ACCESS_CODE`.** `orca-cli h2c` and `orca-cli qa --live-h2c` source `/Users/studio/.config/bambu-pp-cli/env` silently inside a subshell and only call read-only `bambu-pp-cli` subcommands.
+- **NEVER print, log, or embed `BAMBU_ACCESS_CODE`.** `orca-cli h2c` and `orca-cli qa --live-h2c` source `~/.config/bambu-pp-cli/env` silently inside a subshell and only call read-only `bambu-pp-cli` subcommands.
 - **ALWAYS pass `--agent` (or `--json`)** when calling `orca-cli` from an AI agent to get the deterministic JSON envelope:
   ```json
   {"ok": true, "command": "...", "data": {}, "warnings": [], "errors": []}

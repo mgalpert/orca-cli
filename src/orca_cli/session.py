@@ -77,7 +77,6 @@ def candidate_binary_paths(explicit: str | None = None) -> list[Path]:
         arches = sorted(("arm64", "x86_64"), key=lambda a: a != machine) + ["universal"]
         repo_roots = [
             Path.home() / "Projects" / "OrcaSlicer",
-            Path("/Users/studio/Projects/OrcaSlicer"),
         ]
         seen_roots: set[Path] = set()
         for repo in repo_roots:
@@ -121,7 +120,7 @@ def find_profiles_dir(binary: Path | None = None) -> Path | None:
         [
             Path("/Applications/OrcaSlicer.app/Contents/Resources/profiles"),
             Path.home() / "Applications/OrcaSlicer.app/Contents/Resources/profiles",
-            Path("/Users/studio/Projects/OrcaSlicer/resources/profiles"),
+            Path.home() / "Projects" / "OrcaSlicer" / "resources" / "profiles",
         ]
     )
     for path in search:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import zipfile
 from pathlib import Path
 
@@ -10,9 +11,7 @@ import pytest
 
 from orca_cli.inspect3mf import H2C_LEFT_ONLY_X_MM, inspect_3mf
 
-SCRATCH_RISER_DIR = Path(
-    "/Users/studio/.t3/scratch/2026-12-14-the-user-wants-to-3d-3761337a/h2c_riser"
-)
+SCRATCH_RISER_DIR = Path(os.environ.get("ORCA_CLI_RISER_FIXTURES", "__nonexistent_fixtures__"))
 
 
 def _write_synthetic_3mf(

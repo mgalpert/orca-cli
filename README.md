@@ -7,11 +7,23 @@ Agent-first CLI for **OrcaSlicer Nightly's 242-command native MCP server**, fast
 - **Bundled 242-command OrcaSlicer catalog** for offline `tools`, `describe`, and CAD plan validation
 - **Safe by default**: strictly read-only live H2C queries (never prints credentials, never auto-starts a physical print)
 
-## Install (editable)
+## Install
 
 ```bash
-uv tool install --editable /Users/studio/Projects/orca-cli
+# Install globally with uv (recommended)
+uv tool install git+https://github.com/mgalpert/orca-cli
+
+# Or editable from a local clone
+git clone https://github.com/mgalpert/orca-cli.git
+uv tool install --editable ./orca-cli
 ```
+
+> **AI Agents (Claude Code, Codex, Cursor, Antigravity):** Point your agent at [`SKILL.md`](SKILL.md) (or copy it into your skills folder) for zero-token discovery and golden workflows.
+
+## Companion Plugins & Ecosystem
+
+- **[`mgalpert/orca-h2c-preload`](https://github.com/mgalpert/orca-h2c-preload)** — Native OrcaSlicer `2.6.0-dev`+ Python plugin for Bambu Lab H2C Vortek hotend startup preloading (installable in one command with `orca-cli call plugin_install_local`).
+- **[`OrcaSlicer/OrcaSlicer`](https://github.com/OrcaSlicer/OrcaSlicer)** — Requires OrcaSlicer `2.6.0-dev` Nightly for live MCP/CAD commands (`inspect`, `tools`, `describe`, and offline `qa` work without OrcaSlicer installed).
 
 ## Quick Start
 
