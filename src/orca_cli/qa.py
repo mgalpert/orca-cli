@@ -126,12 +126,10 @@ def capture_orca_qa_artifacts(
     screenshot_dir: Path,
 ) -> dict[str, Any]:
     """Open `.3mf` in OrcaSlicer MCP, capture Prepare & Preview screenshots, and read live `plate_slice_stats`."""
+    from orca_cli.workflows import open_project_clean
+
     screenshot_dir.mkdir(parents=True, exist_ok=True)
-    open_res = client.call(
-        "project_open",
-        {"path": str(threemf_path), "discard_changes": True, "silent": True},
-        wait=True,
-    )
+    open_res = open_project_clean(client, threemf_path)
 
     prepare_png = screenshot_dir / f"{threemf_path.stem}_prepare.png"
     client.call("view_set", {"tab": "prepare"}, wait=False)
@@ -188,13 +186,16 @@ def run_studio_crosscheck(
         return {"available": False, "error": f"BambuStudio not found at {BAMBU_STUDIO_BIN}"}
 
     with tempfile.TemporaryDirectory(prefix="orca-cli-studio-qa-") as tmp:
-        out_3mf = Path(tmp) / f"{threemf_path.stem}_studio.3mf"
+        out_name = f"{threemf_path.stem}_studio.3mf"
+        out_3mf = Path(tmp) / out_name
         cmd = [
             str(BAMBU_STUDIO_BIN),
             "--slice",
             "0",
+            "--outputdir",
+            str(tmp),
             "--export-3mf",
-            str(out_3mf),
+            out_name,
             str(threemf_path),
         ]
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)

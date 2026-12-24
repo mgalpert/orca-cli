@@ -580,7 +580,32 @@ def inspect_3mf(path: str | Path) -> dict[str, Any]:
                         total_by_color[col] = round(total_by_color.get(col, 0.0) + used_g, 2)
 
                 if slicer_warns:
-                    issues.append(f"Plate {idx_str} has {len(slicer_warns)} slicer warning(s): {slicer_warns}")
+                    blocking_warns = []
+                    for sw in slicer_warns:
+                        msg = str(sw.get("msg") or "")
+                        code = str(sw.get("error_code") or "")
+                        # OrcaSlicer emits 1000C001 when PLA Textured PEI bed temp (e.g. 60C anti-warp)
+                        # exceeds vitrification temp (45C). Treat <=65C PLA bed temp as advisory warning.
+                        if (code == "1000C001" or msg == "bed_temperature_too_high_than_filament") and (
+                            settings_summary.get("textured_plate_temp") is not None
+                            and all(
+                                (float(t) <= 65.0)
+                                for t in (
+                                    settings_summary["textured_plate_temp"]
+                                    if isinstance(settings_summary["textured_plate_temp"], list)
+                                    else [settings_summary["textured_plate_temp"]]
+                                )
+                                if str(t).replace(".", "", 1).isdigit()
+                            )
+                        ):
+                            warnings.append(
+                                f"Plate {idx_str} advisory slicer warning ({code}): {msg} "
+                                f"(textured_plate_temp={settings_summary.get('textured_plate_temp')}C <= 65C)."
+                            )
+                        else:
+                            blocking_warns.append(sw)
+                    if blocking_warns:
+                        issues.append(f"Plate {idx_str} has {len(blocking_warns)} slicer warning(s): {blocking_warns}")
                 if outside:
                     issues.append(f"Plate {idx_str} has objects outside the build volume (`outside=true`).")
                 if len(active_fils) > 1 and not has_switcher:

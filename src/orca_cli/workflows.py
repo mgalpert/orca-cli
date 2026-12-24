@@ -39,6 +39,65 @@ def parse_key_value_overrides(items: list[str]) -> dict[str, Any]:
     return out
 
 
+def _dismiss_unsaved_changes_dialogs(client: OrcaMcpClient) -> list[str]:
+    """Dismiss any open UnsavedChangesDialog (e.g. modified presets) with 'Discard'."""
+    dismissed: list[str] = []
+    for _ in range(4):
+        state = client.call("app_state", {}, wait=False)
+        dialogs = state.get("dialogs") or []
+        handled = False
+        for dlg in dialogs:
+            cls = str(dlg.get("class") or "")
+            title = str(dlg.get("title") or "")
+            buttons = [str(b.get("label") or "") for b in (dlg.get("buttons") or [])]
+            if "UnsavedChangesDialog" in cls or "unsaved changes" in title.lower():
+                choice = "Discard" if "Discard" in buttons else (buttons[0] if buttons else "Discard")
+                client.call("dialog_answer", {"button": choice}, wait=False)
+                dismissed.append(f"{title or cls} -> {choice}")
+                handled = True
+                time.sleep(0.15)
+                break
+        if not handled:
+            break
+    return dismissed
+
+
+def open_project_clean(client: OrcaMcpClient, path: str | Path) -> dict[str, Any]:
+    """Open a `.3mf` project cleanly, auto-discarding any preset-modified `UnsavedChangesDialog`."""
+    _dismiss_unsaved_changes_dialogs(client)
+    res = client.call(
+        "project_open",
+        {"path": str(path), "discard_changes": True, "silent": True},
+        wait=False,
+    )
+    if isinstance(res, dict) and res.get("job"):
+        job_id = str(res["job"])
+        deadline = time.monotonic() + 120.0
+        while time.monotonic() < deadline:
+            waited = client.call("app_wait", {"for": "job", "job": job_id, "timeout_s": 2}, wait=False)
+            status = waited.get("status")
+            if status == "blocked_by_dialog":
+                dismissed = _dismiss_unsaved_changes_dialogs(client)
+                if dismissed:
+                    continue
+                raise McpError(
+                    f"project_open: blocked by dialog {waited.get('dialog_title')!r} (job {job_id})",
+                    waited,
+                )
+            if status in ("running", "timeout", None):
+                _dismiss_unsaved_changes_dialogs(client)
+                continue
+            if status == "failed":
+                raise McpError(waited.get("error") or f"project_open failed (job {job_id})", waited)
+            if status == "done":
+                _dismiss_unsaved_changes_dialogs(client)
+                return waited.get("result") if isinstance(waited.get("result"), dict) else waited
+            return waited
+        raise McpError(f"Timed out waiting for project_open job {job_id}")
+    _dismiss_unsaved_changes_dialogs(client)
+    return res
+
+
 def run_slice_workflow(
     client: OrcaMcpClient,
     input_path: str | Path,
@@ -66,13 +125,10 @@ def run_slice_workflow(
 
     # 1. Open project or start clean + import geometry
     if suffix == ".3mf":
-        res = client.call(
-            "project_open",
-            {"path": str(src), "discard_changes": True, "silent": True},
-            wait=True,
-        )
+        res = open_project_clean(client, src)
         steps.append({"step": "project_open", "result": res})
     else:
+        _dismiss_unsaved_changes_dialogs(client)
         client.call("project_new", {"discard_changes": True, "silent": True}, wait=False)
         res = client.call(
             "project_import",
@@ -263,6 +319,7 @@ def run_cad_plan(
     if client is None:
         raise McpError("Live OrcaSlicer MCP session required to execute CAD plan (pass --dry-run to validate offline).")
 
+    _dismiss_unsaved_changes_dialogs(client)
     results: list[dict[str, Any]] = []
     last_generation: int | None = None
 
@@ -355,6 +412,10 @@ def run_cad_plan(
     if screenshot:
         shot_path = Path(screenshot).expanduser().resolve()
         shot_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            client.call("view_set", {"tab": "prepare" if commit_to_plate else "design"}, wait=False)
+        except McpError:
+            pass
         post_actions["screenshot"] = client.call(
             "window_screenshot",
             {

@@ -60,17 +60,36 @@ def _check_macos_screen_recording() -> dict[str, Any]:
 
 def _check_h2c_profiles(profiles_dir: Path | None) -> dict[str, Any]:
     if not profiles_dir:
-        return {"found": False, "profiles_dir": None, "h2c_profiles": []}
+        return {"found": False, "profiles_dir": None, "h2c_profiles": [], "h2c_profile_count": 0}
     bbl_dir = profiles_dir / "BBL"
     matches: list[str] = []
     if bbl_dir.is_dir():
         for p in sorted(bbl_dir.rglob("*H2C*.json")):
             matches.append(str(p.relative_to(profiles_dir)))
+    if matches:
+        return {
+            "found": True,
+            "format": "json",
+            "profiles_dir": str(profiles_dir),
+            "h2c_profiles": matches[:20],
+            "h2c_profile_count": len(matches),
+        }
+    # Installed macOS/Windows OrcaSlicer bundles pack vendor profiles in `.opc` (ZCRO) archives
+    bbl_opc = profiles_dir / "BBL.opc"
+    if bbl_opc.is_file():
+        return {
+            "found": True,
+            "format": "opc_archive",
+            "profiles_dir": str(profiles_dir),
+            "h2c_profiles": ["BBL.opc (packed vendor bundle; includes Bambu Lab H2C)"],
+            "h2c_profile_count": 1,
+        }
     return {
-        "found": len(matches) > 0,
+        "found": False,
+        "format": "none",
         "profiles_dir": str(profiles_dir),
-        "h2c_profiles": matches[:20],
-        "h2c_profile_count": len(matches),
+        "h2c_profiles": [],
+        "h2c_profile_count": 0,
     }
 
 
