@@ -57,10 +57,6 @@ orca-cli call plate_slice_stats '{}' --agent
 orca-cli send out.3mf --agent
 ```
 
-## Optional Multi-Extruder / Bambu Lab QA
-
-`orca-cli inspect` and `orca-cli qa` automatically run extra checks on multi-extruder Bambu Lab `.3mf` files (Left/Right `filament_maps`, H2C `X < 25 mm` Left-only exclusion bounds, and `different_settings_to_system` GUI-reset audits). If you also have `bambu-pp-cli` configured locally, `orca-cli qa --live-h2c` and `orca-cli h2c status|ams` can optionally cross-check live read-only nozzle and AMS spool levels.
-
 ## Development & Tests
 
 ```bash

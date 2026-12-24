@@ -63,7 +63,7 @@ def _add_global_flags(parser: argparse.ArgumentParser, *, suppress_defaults: boo
 def build_parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(
         prog="orca-cli",
-        description="Agent-first CLI for OrcaSlicer Nightly MCP (242 commands), offline .3mf inspection, CAD, and read-only Bambu Lab H2C QA.",
+        description="Agent-first CLI for OrcaSlicer Nightly's 242-command native MCP server, offline .3mf inspection, declarative parametric CAD, and pre-print QA.",
     )
     root.add_argument("--version", action="version", version=f"orca-cli {__version__}")
     _add_global_flags(root, suppress_defaults=False)
@@ -187,7 +187,7 @@ def _cmd_agent_context(args: argparse.Namespace) -> int:
         "cli": {
             "name": "orca-cli",
             "version": __version__,
-            "description": "Agent-first CLI for OrcaSlicer Nightly MCP (242 commands), offline .3mf inspection, CAD, and read-only Bambu Lab H2C QA.",
+            "description": "Agent-first CLI for OrcaSlicer Nightly's 242-command native MCP server, offline .3mf inspection, declarative parametric CAD, and pre-print QA.",
             "json_flag": "--agent (alias: --json)",
             "envelope": {"ok": "bool", "command": "str", "data": "object", "warnings": "list[str]", "errors": "list[str]"},
             "exit_codes": {"0": "success", "1": "runtime_or_qa_failure", "2": "usage_error"},
