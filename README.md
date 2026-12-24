@@ -20,9 +20,8 @@ uv tool install --editable ./orca-cli
 
 > **AI Agents (Claude Code, Codex, Cursor, Antigravity):** Point your agent at [`SKILL.md`](SKILL.md) (or copy it into your skills folder) for zero-token discovery and golden workflows.
 
-## Companion Plugins & Ecosystem
+## Requirements
 
-- **[`mgalpert/orca-h2c-preload`](https://github.com/mgalpert/orca-h2c-preload)** — Native OrcaSlicer `2.6.0-dev`+ Python plugin for Bambu Lab H2C Vortek hotend startup preloading (installable in one command with `orca-cli call plugin_install_local`).
 - **[`OrcaSlicer/OrcaSlicer`](https://github.com/OrcaSlicer/OrcaSlicer)** — Requires OrcaSlicer `2.6.0-dev` Nightly for live MCP/CAD commands (`inspect`, `tools`, `describe`, and offline `qa` work without OrcaSlicer installed).
 
 ## Quick Start
