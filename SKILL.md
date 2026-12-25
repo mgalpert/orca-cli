@@ -1,57 +1,58 @@
 ---
 name: orca-cli
-description: Agent-first CLI driving OrcaSlicer Nightly's 242-command native MCP server, pure-offline .3mf inspection, declarative parametric CAD, and read-only Bambu Lab H2C QA checks. Use whenever inspecting .3mf files, slicing models via OrcaSlicer MCP, running parametric CAD plans, verifying Bambu Lab H2C print readiness, or checking H2C AMS/nozzle status.
+description: Agent-first CLI driving OrcaSlicer Nightly's 242-command native MCP server, pure-offline .3mf inspection, declarative parametric CAD, guided onboarding, and pre-print QA checks. Use whenever inspecting .3mf files, slicing models via OrcaSlicer MCP, running parametric CAD plans, verifying print readiness, or automating OrcaSlicer.
 ---
 
 # `orca-cli` Skill
 
 `orca-cli` is a zero-dependency, agent-first CLI (typically installed on `PATH` at `~/.local/bin/orca-cli`, repo: `https://github.com/mgalpert/orca-cli`) that unifies:
 1. **OrcaSlicer Nightly's 242-command native MCP server** (JSON-RPC 2.0 over HTTP, automatic unlisted `tool_call` routing for all 102 Design CAD commands, automatic `app_wait` job polling).
-2. **Pure-offline `.3mf` analysis & H2C QA audits** (works even when OrcaSlicer is not installed or running).
-3. **Strictly read-only Bambu Lab H2C live telemetry** via `bambu-pp-cli` (nozzle inventory, AMS trays & remaining weight, active print errors).
+2. **Pure-offline `.3mf` analysis & pre-print QA audits** (works even when OrcaSlicer is not installed or running).
+3. **Guided onboarding (`orca-cli init`)** that narrows down workflows, session defaults, default printer/filament, and recommended command groups.
 
 ## Critical Safety Rules
 
-- **NEVER start a physical print automatically.** `orca-cli send` defaults to `--dry-run` and NEVER clicks Start Print. Even with `--via orca --no-dry-run --confirm`, it only opens OrcaSlicer's Send dialog for human review; with `--via bambu-studio --no-dry-run --open`, it opens the `.3mf` in Bambu Studio for the user.
-- **NEVER print, log, or embed `BAMBU_ACCESS_CODE`.** `orca-cli h2c` and `orca-cli qa --live-h2c` source `~/.config/bambu-pp-cli/env` silently inside a subshell and only call read-only `bambu-pp-cli` subcommands.
+- **NEVER start a physical print automatically.** `orca-cli send` defaults to `--dry-run` and NEVER clicks Start Print. Even with `--no-dry-run --confirm`, it only opens OrcaSlicer's Send dialog for human review.
 - **ALWAYS pass `--agent` (or `--json`)** when calling `orca-cli` from an AI agent to get the deterministic JSON envelope:
   ```json
   {"ok": true, "command": "...", "data": {}, "warnings": [], "errors": []}
   ```
-  Global flags (`--agent`, `--json`, `--port`, `--token`, `--bin`, `--datadir`, `--timeout`) work **before or after** any subcommand.
+  Global flags (`--agent`, `--json`, `--human`, `--port`, `--token`, `--bin`, `--datadir`, `--timeout`) work **before or after** any subcommand.
 
 ## Quick Start & Golden Workflows
 
-### 1. Discover capabilities & check host health
+### 1. Discover capabilities, check host health & onboard
 ```bash
 orca-cli agent-context
 orca-cli doctor --agent
+
+# Agent-led onboarding: fetch structured questions + detected host defaults, ask the user, then apply
+orca-cli init --questions --agent
+orca-cli init --non-interactive --workflow slicing --session-mode isolated --printer "Voron 2.4 350@0.4" --filament "Generic PLA" --agent
+
+# Inspect or clear saved config
+orca-cli config show --agent
+orca-cli config reset --agent
 ```
 
-### 2. Pure-offline `.3mf` inspection & H2C QA Gate (no slicer needed!)
+### 2. Pure-offline `.3mf` inspection & QA Gate (no slicer needed!)
 ```bash
-# Fast offline audit: plates, ETA, weight, H2C Left/Right filament_maps,
-# different_settings_to_system GUI-reset risk, H2C X < 25mm Left-only exclusion zone, non-unit scales
+# Fast offline audit: plates, ETA, weight, filament maps, bounding boxes,
+# different_settings_to_system GUI-reset risk, non-unit scales, dual-nozzle exclusion checks
 orca-cli inspect path/to/plate.3mf --agent
 
-# Full pre-print QA gate + live read-only H2C nozzle/AMS cross-check
-orca-cli qa path/to/plate.3mf --live-h2c --agent
-
-# Optional: add Bambu Studio CLI ETA/weight cross-check or OrcaSlicer MCP Prepare/Preview screenshots
-orca-cli qa path/to/plate.3mf --live-h2c --studio-crosscheck --agent
-orca-cli qa path/to/plate.3mf --live-h2c --screenshot-dir ./qa_shots --agent
+# Pre-print QA gate + optional OrcaSlicer MCP Prepare/Preview screenshots & live plate_slice_stats
+orca-cli qa path/to/plate.3mf --agent
+orca-cli qa path/to/plate.3mf --screenshot-dir ./qa_shots --agent
 ```
 
-### 3. Read-only Bambu Lab H2C status & AMS inventory
+### 3. Manage an OrcaSlicer Nightly MCP Session
 ```bash
-orca-cli h2c status --agent   # state, print_error, 0.4mm HS01 vs HH01 nozzle counts, loaded trays
-orca-cli h2c ams --agent      # per-unit temp/humidity, tray colors, remaining % & estimated grams
-```
+# Uses defaults from `orca-cli init` (isolated datadir by default; avoids macOS keychain prompts)
+orca-cli session start --agent
 
-### 4. Manage an OrcaSlicer Nightly MCP Session
-```bash
-# Isolated seeded datadir (avoids macOS keychain prompts via use_encrypted_token_file=true)
-orca-cli session start --cad --printer "Bambu Lab H2C@0.4" --agent
+# Explicit flags override saved onboarding config
+orca-cli session start --cad --printer "Voron 2.4 350@0.4" --vendor Voron --agent
 
 # Attach to an already-running OrcaSlicer --mcp instance (reads <datadir>/mcp/server.json)
 orca-cli session start --attach --agent
@@ -65,8 +66,9 @@ orca-cli session stop --agent
 ```
 Session metadata (with ephemeral local bearer token) is stored at `~/.config/orca-cli/session.json` with `0600` permissions.
 
-### 5. Search, Describe & Call any of the 242 Native OrcaSlicer MCP Commands
+### 4. Search, Describe & Call any of the 242 Native OrcaSlicer MCP Commands
 ```bash
+orca-cli tools --recommended --agent      # narrowed to your configured workflow groups
 orca-cli tools --search slice --agent
 orca-cli tools --group Design --agent
 orca-cli tools --refresh --agent          # sync with live OrcaSlicer MCP server
@@ -76,12 +78,12 @@ orca-cli call plate_slice '{"plates": "all", "preview": true}' --wait --agent
 ```
 Unlisted commands (such as all 102 `Design` CAD commands) are automatically routed through OrcaSlicer's `tool_call` wrapper.
 
-### 6. End-to-End Slicing Workflow
+### 5. End-to-End Slicing Workflow
 ```bash
 orca-cli slice model.stl \
   --auto-start \
-  --printer "Bambu Lab H2C 0.4 nozzle" \
-  --process "0.20mm Standard @BBL H2C" \
+  --printer "MyKlipper 0.4 nozzle" \
+  --process "0.20mm Standard @MyKlipper" \
   --set layer_height=0.28 \
   --set brim_type=outer_only \
   --orient --arrange \
@@ -90,7 +92,7 @@ orca-cli slice model.stl \
   --agent
 ```
 
-### 7. Declarative Parametric CAD Workflow (102 Design Commands)
+### 6. Declarative Parametric CAD Workflow (102 Design Commands)
 Create a JSON plan:
 ```json
 {
@@ -109,20 +111,18 @@ orca-cli cad plan.json --dry-run --agent
 orca-cli cad plan.json --print-check --export-step bracket.step --commit-to-plate --screenshot cad.png --agent
 ```
 
-### 8. Native Screenshots & Safe Handoff
+### 7. Native Screenshots & Safe Handoff
 ```bash
 orca-cli screenshot preview.png --target main --agent
 
 # Dry-run first (always runs QA checks first)
-orca-cli send out_sliced.3mf --via auto --agent
+orca-cli send out_sliced.3mf --agent
 
-# Open in Bambu Studio for human Cloud/Bambu Handy send
-orca-cli send out_sliced.3mf --via bambu-studio --no-dry-run --open --agent
+# Open OrcaSlicer's Send dialog for human review (never starts a physical print)
+orca-cli send out_sliced.3mf --no-dry-run --confirm --agent
 ```
 
-## Bambu Lab H2C Gotchas Enforced Automatically
-- **`different_settings_to_system` audit**: Catches custom overrides (`layer_height`, `brim_type`, `additional_cooling_fan_speed=0`) that Bambu Studio GUI would silently reset if omitted.
-- **H2C `X < 25 mm` Left-only exclusion zone**: Flags any object mapped to the RIGHT nozzle (`filament_maps` = `2`) whose world `min_x < 25.0 mm`.
-- **High-Flow (`HH01`) vs Standard (`HS01`) nozzles**: Warns when `HH01` nozzles are docked (avoid mineral-filled Matte PLA on `HH01`) or when project color count exceeds Standard 0.4mm nozzle count.
-- **AMS remaining weight vs plate weight**: Flags insufficient remaining grams on matched AMS spools.
-- **Anti-warp check**: Advises 0% Aux Fan and 60°C Textured PEI on large (>= 150 mm) PLA parts.
+## Automatic Offline `.3mf` Audits
+- **`different_settings_to_system` audit**: Catches custom overrides (`layer_height`, `brim_type`, `additional_cooling_fan_speed=0`) that OrcaSlicer GUI could silently reset if unlisted.
+- **Geometry & plate sanity**: Extracts world bounding boxes, flags `outside=true` build-volume errors, flags non-unit scales, and catches dual-nozzle exclusion-zone violations when applicable.
+- **Anti-warp advisory**: Flags high Aux Fan or low Textured PEI temps on large (>= 150 mm) PLA parts.

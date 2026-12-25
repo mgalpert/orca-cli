@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "orca-cli"
-version = "0.1.0"
+version = "0.2.0"
 description = "Zero-dependency agent-first CLI for OrcaSlicer 2.6+ native MCP (242 commands), offline .3mf inspection, parametric CAD, and pre-print QA."
 readme = "README.md"
 requires-python = ">=3.11"

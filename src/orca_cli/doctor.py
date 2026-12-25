@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import platform
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 from orca_cli.catalog import load_catalog
-from orca_cli.h2c import find_bambu_pp_cli, run_bambu_readonly
-from orca_cli.qa import BAMBU_STUDIO_BIN
+from orca_cli.config import config_path, load_config
 from orca_cli.session import (
     candidate_binary_paths,
     find_orca_binary,
@@ -19,7 +19,8 @@ from orca_cli.session import (
 )
 
 
-def _check_macos_quarantine(app_path: Path) -> dict[str, Any]:
+def check_macos_quarantine(app_path: Path) -> dict[str, Any]:
+    """Check whether a macOS `.app` bundle has `com.apple.quarantine` set."""
     if sys.platform != "darwin":
         return {"applicable": False}
     bundle = app_path
@@ -39,7 +40,11 @@ def _check_macos_quarantine(app_path: Path) -> dict[str, Any]:
             "applicable": True,
             "bundle": str(bundle),
             "quarantined": quarantined,
-            "hint": f"Run `xattr -dr com.apple.quarantine {bundle}` if blocked by Gatekeeper." if quarantined else None,
+            "hint": (
+                f"Run `xattr -dr com.apple.quarantine {bundle}` if blocked by macOS Gatekeeper."
+                if quarantined
+                else None
+            ),
         }
     except OSError:
         return {"applicable": True, "quarantined": None}
@@ -48,49 +53,67 @@ def _check_macos_quarantine(app_path: Path) -> dict[str, Any]:
 def _check_macos_screen_recording() -> dict[str, Any]:
     if sys.platform != "darwin":
         return {"applicable": False}
-    # Non-intrusive check via Quartz/CoreGraphics preflight if pyobjc/swift isn't needed:
-    # `tccutil` can't read TCC without FDA, so we note native OrcaSlicer `window_screenshot`
-    # does NOT require macOS Screen Recording permission!
     return {
         "applicable": True,
         "native_orca_screenshot_needs_permission": False,
-        "note": "OrcaSlicer's native MCP `window_screenshot` captures directly from the app window without requiring macOS Screen Recording permission.",
+        "note": (
+            "OrcaSlicer's native MCP `window_screenshot` captures directly from the app window "
+            "without requiring macOS Screen Recording permission."
+        ),
     }
 
 
-def _check_h2c_profiles(profiles_dir: Path | None) -> dict[str, Any]:
-    if not profiles_dir:
-        return {"found": False, "profiles_dir": None, "h2c_profiles": [], "h2c_profile_count": 0}
-    bbl_dir = profiles_dir / "BBL"
-    matches: list[str] = []
-    if bbl_dir.is_dir():
-        for p in sorted(bbl_dir.rglob("*H2C*.json")):
-            matches.append(str(p.relative_to(profiles_dir)))
-    if matches:
+def _check_profiles(profiles_dir: Path | None) -> dict[str, Any]:
+    """Inspect bundled OrcaSlicer vendor profiles (`.opc` archives or `.json` indexes)."""
+    if not profiles_dir or not profiles_dir.is_dir():
         return {
-            "found": True,
-            "format": "json",
-            "profiles_dir": str(profiles_dir),
-            "h2c_profiles": matches[:20],
-            "h2c_profile_count": len(matches),
+            "found": False,
+            "format": "none",
+            "profiles_dir": None,
+            "vendor_count": 0,
+            "vendors": [],
         }
-    # Installed macOS/Windows OrcaSlicer bundles pack vendor profiles in `.opc` (ZCRO) archives
-    bbl_opc = profiles_dir / "BBL.opc"
-    if bbl_opc.is_file():
-        return {
-            "found": True,
-            "format": "opc_archive",
-            "profiles_dir": str(profiles_dir),
-            "h2c_profiles": ["BBL.opc (packed vendor bundle; includes Bambu Lab H2C)"],
-            "h2c_profile_count": 1,
-        }
+
+    opc_vendors = sorted(p.stem for p in profiles_dir.glob("*.opc") if p.is_file())
+    json_vendors = sorted(
+        p.stem
+        for p in profiles_dir.glob("*.json")
+        if p.is_file() and (profiles_dir / p.stem).is_dir()
+    )
+    all_vendors = sorted(set(opc_vendors) | set(json_vendors))
+    if opc_vendors and json_vendors:
+        fmt = "mixed"
+    elif opc_vendors:
+        fmt = "opc_archive"
+    elif json_vendors:
+        fmt = "json"
+    else:
+        fmt = "none"
+
     return {
-        "found": False,
-        "format": "none",
+        "found": bool(all_vendors),
+        "format": fmt,
         "profiles_dir": str(profiles_dir),
-        "h2c_profiles": [],
-        "h2c_profile_count": 0,
+        "vendor_count": len(all_vendors),
+        "vendors": all_vendors,
     }
+
+
+def _check_linux_flatpak() -> dict[str, Any]:
+    if not sys.platform.startswith("linux"):
+        return {"applicable": False}
+    if not shutil.which("flatpak"):
+        return {"applicable": True, "installed": False}
+    try:
+        r = subprocess.run(
+            ["flatpak", "info", "io.github.softfever.OrcaSlicer"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        return {"applicable": True, "installed": r.returncode == 0}
+    except OSError:
+        return {"applicable": True, "installed": False}
 
 
 def run_doctor(
@@ -100,37 +123,40 @@ def run_doctor(
     token: str | None = None,
     datadir: str | None = None,
 ) -> dict[str, Any]:
-    """Run comprehensive environment, MCP, profile, and H2C health checks."""
-    orca_bin = find_orca_binary(explicit_bin)
+    """Run environment, config, OrcaSlicer binary, profile, and MCP health checks."""
+    cfg = load_config()
+    eff_bin = explicit_bin or (cfg.get("orca_bin") if cfg else None)
+    orca_bin = find_orca_binary(eff_bin)
     profiles_dir = find_profiles_dir(orca_bin)
-    h2c_prof = _check_h2c_profiles(profiles_dir)
+    profiles = _check_profiles(profiles_dir)
     mcp_stat = session_status(port=port, token=token, datadir=datadir, timeout=5.0)
-    bambu_cli = find_bambu_pp_cli()
-    bambu_ok = False
-    bambu_err = None
-    if bambu_cli:
-        data, err = run_bambu_readonly(["version"], timeout=5.0)
-        if err is None:
-            bambu_ok = True
-        else:
-            # `bambu-pp-cli version` may print plain text rather than JSON; treat exit 0 as ok
-            proc = subprocess.run([bambu_cli, "version"], capture_output=True, text=True, timeout=5.0)
-            bambu_ok = proc.returncode == 0
-            if not bambu_ok:
-                bambu_err = err
-
     catalog_cmds, catalog_src = load_catalog()
-    bambu_studio_found = BAMBU_STUDIO_BIN.is_file()
 
-    quarantine = _check_macos_quarantine(orca_bin) if orca_bin else {"applicable": sys.platform == "darwin", "quarantined": None}
+    quarantine = (
+        check_macos_quarantine(orca_bin)
+        if orca_bin
+        else {"applicable": sys.platform == "darwin", "quarantined": None}
+    )
     screen_rec = _check_macos_screen_recording()
+    flatpak = _check_linux_flatpak()
 
     warnings: list[str] = []
-    if not orca_bin:
+    if not cfg:
         warnings.append(
-            "OrcaSlicer binary not found (install OrcaSlicer Nightly at /Applications/OrcaSlicer.app or set ORCA_BIN). "
-            "Offline commands (`inspect`, `tools`, `describe`, `qa` offline, `h2c`) still work."
+            "Not configured yet — run `orca-cli init` to set your workflow, printer, and session defaults."
         )
+    if not orca_bin:
+        if flatpak.get("installed"):
+            warnings.append(
+                "OrcaSlicer binary not found on PATH (Flatpak detected, which sandboxes --mcp). "
+                "Install OrcaSlicer 2.6+ Nightly AppImage/binary or set ORCA_BIN. "
+                "Offline commands (`inspect`, `tools`, `describe`, `qa`) still work."
+            )
+        else:
+            warnings.append(
+                "OrcaSlicer binary not found (install OrcaSlicer 2.6+ Nightly, set ORCA_BIN, or run `orca-cli init`). "
+                "Offline commands (`inspect`, `tools`, `describe`, `qa`) still work."
+            )
     if quarantine.get("quarantined"):
         warnings.append(quarantine["hint"] or "OrcaSlicer.app has macOS quarantine attribute set.")
     if not mcp_stat.get("reachable"):
@@ -142,11 +168,21 @@ def run_doctor(
             "machine": platform.machine(),
             "python": platform.python_version(),
         },
+        "config": {
+            "configured": cfg is not None,
+            "path": str(config_path()),
+            "workflow": cfg.get("workflow") if cfg else None,
+            "session_mode": cfg.get("session_mode") if cfg else None,
+            "printer": cfg.get("printer") if cfg else None,
+            "cad_enabled": cfg.get("cad_enabled") if cfg else None,
+            "default_json": cfg.get("default_json") if cfg else False,
+        },
         "orcaslicer": {
             "found": orca_bin is not None,
             "binary": str(orca_bin) if orca_bin else None,
-            "searched": [str(p) for p in candidate_binary_paths(explicit_bin)[:6]],
+            "searched": [str(p) for p in candidate_binary_paths(eff_bin)[:6]],
             "quarantine": quarantine,
+            "flatpak": flatpak,
         },
         "mcp_session": {
             "active": mcp_stat.get("active", False),
@@ -158,17 +194,7 @@ def run_doctor(
             "command_count": len(catalog_cmds),
             "source": catalog_src,
         },
-        "h2c_profiles": h2c_prof,
-        "bambu_pp_cli": {
-            "found": bambu_cli is not None,
-            "path": bambu_cli,
-            "healthy": bambu_ok,
-            "error": bambu_err,
-        },
-        "bambu_studio": {
-            "found": bambu_studio_found,
-            "binary": str(BAMBU_STUDIO_BIN) if bambu_studio_found else None,
-        },
+        "profiles": profiles,
         "macos_screen_recording": screen_rec,
         "warnings": warnings,
     }
@@ -178,20 +204,36 @@ def format_doctor_human(report: dict[str, Any]) -> str:
     orca = report["orcaslicer"]
     mcp = report["mcp_session"]
     cat = report["catalog"]
-    h2c = report["h2c_profiles"]
-    bpp = report["bambu_pp_cli"]
-    bs = report["bambu_studio"]
+    prof = report["profiles"]
+    cfg = report["config"]
 
     def mark(ok: bool) -> str:
-        return "OK" if ok else "MISS"
+        return "[OK]  " if ok else "[MISS]"
+
+    cfg_status = (
+        f"[OK]   Config:             workflow={cfg['workflow']}, session={cfg['session_mode']}"
+        + (f", printer={cfg['printer']}" if cfg.get("printer") else "")
+        if cfg["configured"]
+        else "[INFO] Config:             not initialized (run `orca-cli init`)"
+    )
+
+    quar = orca.get("quarantine") or {}
+    bin_line = orca["binary"] or "not found"
+    if quar.get("quarantined"):
+        bin_line += " [QUARANTINED]"
+
+    prof_desc = (
+        f"{prof['vendor_count']} vendor bundle(s) ({prof['profiles_dir']})"
+        if prof["found"]
+        else "not found"
+    )
 
     lines = [
         "=== orca-cli doctor ===",
-        f"[{mark(orca['found'])}] OrcaSlicer binary:   {orca['binary'] or 'not found'}",
-        f"[{mark(mcp['reachable'])}] Live MCP server:    {mcp['url'] if mcp['reachable'] else 'not running'}",
+        cfg_status,
+        f"{mark(orca['found'])} OrcaSlicer binary:   {bin_line}",
+        f"{mark(prof['found'])} Vendor profiles:    {prof_desc}",
+        f"{mark(mcp['reachable'])} Live MCP server:    {mcp['url'] if mcp['reachable'] else 'not running'}",
         f"[OK]   Command catalog:    {cat['command_count']} commands ({cat['source']})",
-        f"[{mark(h2c['found'])}] H2C profiles:       {h2c['h2c_profile_count']} found ({h2c['profiles_dir'] or 'no profiles dir'})",
-        f"[{mark(bpp['found'] and bpp['healthy'])}] bambu-pp-cli:       {bpp['path'] or 'not found'}",
-        f"[{mark(bs['found'])}] Bambu Studio:       {bs['binary'] or 'not found'}",
     ]
     return "\n".join(lines)

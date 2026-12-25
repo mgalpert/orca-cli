@@ -10,7 +10,9 @@ from tests.test_inspect3mf import _write_synthetic_3mf
 from tests.test_mcp_client import MockMcpServer
 
 
-def test_global_agent_flag_before_and_after_subcommand(capsys):
+def test_global_agent_flag_before_and_after_subcommand(capsys, tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ORCA_CLI_CONFIG", str(tmp_path / "config.json"))
+
     rc1 = main(["--agent", "tools", "--group", "Design"])
     out1 = json.loads(capsys.readouterr().out)
     assert rc1 == 0
@@ -27,18 +29,26 @@ def test_global_agent_flag_before_and_after_subcommand(capsys):
     assert "plate_slice_stats" in keys
 
 
-def test_agent_context_and_doctor_and_describe(capsys):
+def test_agent_context_and_doctor_and_describe(capsys, tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ORCA_CLI_CONFIG", str(tmp_path / "config.json"))
+
     rc = main(["agent-context", "--json"])
     env = json.loads(capsys.readouterr().out)
     assert rc == 0
     assert env["ok"] is True
     assert env["data"]["mcp_catalog"]["total_commands"] == 242
-    assert env["data"]["safety"]["bambu_h2c_mode"] == "read_only"
+    assert env["data"]["safety"]["physical_print_auto_start"] is False
+    assert env["data"]["config"]["configured"] is False
+    assert "orca-cli init" in env["data"]["config"]["onboarding_hint"]
 
     rc_doc = main(["doctor", "--agent"])
     doc = json.loads(capsys.readouterr().out)
     assert rc_doc == 0
     assert doc["data"]["catalog"]["command_count"] == 242
+    assert doc["data"]["config"]["configured"] is False
+    assert "profiles" in doc["data"]
+    assert "bambu_pp_cli" not in doc["data"]
+    assert "bambu_studio" not in doc["data"]
 
     rc_desc = main(["describe", "plate_slice", "--agent"])
     desc = json.loads(capsys.readouterr().out)
@@ -52,17 +62,18 @@ def test_agent_context_and_doctor_and_describe(capsys):
     assert miss["ok"] is False
 
 
-def test_cli_inspect_and_safe_send_defaults(tmp_path: Path, capsys):
+def test_cli_inspect_qa_and_safe_send_defaults(tmp_path: Path, capsys, monkeypatch):
+    monkeypatch.setenv("ORCA_CLI_CONFIG", str(tmp_path / "config.json"))
     good_3mf = _write_synthetic_3mf(
         tmp_path / "good.3mf",
         project_settings={
-            "printer_model": "Bambu Lab H2C",
+            "printer_model": "Voron 2.4 350",
             "layer_height": "0.2",
             "filament_colour": ["#000000"],
             "filament_type": ["PLA"],
             "different_settings_to_system": ["", ""],
         },
-        filament_maps="2",
+        filament_maps="1",
         min_x=50.0,
     )
 
@@ -71,6 +82,12 @@ def test_cli_inspect_and_safe_send_defaults(tmp_path: Path, capsys):
     assert rc == 0
     assert env["ok"] is True
     assert env["data"]["passed"] is True
+
+    rc_qa = main(["qa", str(good_3mf), "--agent"])
+    qa_env = json.loads(capsys.readouterr().out)
+    assert rc_qa == 0
+    assert qa_env["ok"] is True
+    assert qa_env["data"]["passed"] is True
 
     # send defaults to --dry-run and NEVER starts a physical print
     rc_send = main(["send", str(good_3mf), "--agent"])
@@ -81,7 +98,8 @@ def test_cli_inspect_and_safe_send_defaults(tmp_path: Path, capsys):
     assert send_env["data"]["action"] == "dry_run"
 
 
-def test_cli_slice_and_call_against_mock_server(tmp_path: Path, capsys):
+def test_cli_slice_and_call_against_mock_server(tmp_path: Path, capsys, monkeypatch):
+    monkeypatch.setenv("ORCA_CLI_CONFIG", str(tmp_path / "config.json"))
     stl = tmp_path / "cube.stl"
     stl.write_text("solid cube\nendsolid cube\n", encoding="utf-8")
     out_3mf = tmp_path / "sliced.3mf"

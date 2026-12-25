@@ -1,4 +1,4 @@
-"""OrcaSlicer single-instance MCP session lifecycle for macOS & Linux."""
+"""OrcaSlicer single-instance MCP session lifecycle for macOS, Linux, and Windows."""
 
 from __future__ import annotations
 
@@ -86,12 +86,35 @@ def candidate_binary_paths(explicit: str | None = None) -> list[Path]:
             for tree in [repo / "build" / a for a in arches] + [repo / "build"]:
                 candidates.append(tree / "src/Release/OrcaSlicer.app/Contents/MacOS/OrcaSlicer")
                 candidates.append(tree / "OrcaSlicer/OrcaSlicer.app/Contents/MacOS/OrcaSlicer")
+    elif sys.platform == "win32":
+        prog_files = Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+        local_app = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
+        candidates.extend(
+            [
+                prog_files / "OrcaSlicer" / "orca-slicer.exe",
+                local_app / "Programs" / "OrcaSlicer" / "orca-slicer.exe",
+            ]
+        )
     else:
+        # Linux standard locations, AppImages, and local repo builds
+        candidates.extend(
+            [
+                Path("/usr/bin/orca-slicer"),
+                Path("/usr/local/bin/orca-slicer"),
+                Path("/opt/OrcaSlicer/orca-slicer"),
+                Path("/opt/OrcaSlicer/bin/orca-slicer"),
+                Path.home() / ".local" / "bin" / "orca-slicer",
+            ]
+        )
+        apps_dir = Path.home() / "Applications"
+        if apps_dir.is_dir():
+            for appimg in sorted(apps_dir.glob("OrcaSlicer*.AppImage"), reverse=True):
+                candidates.append(appimg)
         for repo in [Path.home() / "Projects" / "OrcaSlicer"]:
             candidates.append(repo / "build/src/Release/orca-slicer")
             candidates.append(repo / "build/package/bin/orca-slicer")
 
-    for name in ("orca-slicer", "OrcaSlicer"):
+    for name in ("orca-slicer", "OrcaSlicer", "orca-slicer.exe"):
         found = shutil.which(name)
         if found:
             candidates.append(Path(found))
@@ -116,13 +139,26 @@ def find_profiles_dir(binary: Path | None = None) -> Path | None:
             search.append(binary.parent.parent / "Resources" / "profiles")
         search.append(binary.parent.parent / "resources" / "profiles")
         search.append(binary.parent / "resources" / "profiles")
-    search.extend(
-        [
-            Path("/Applications/OrcaSlicer.app/Contents/Resources/profiles"),
-            Path.home() / "Applications/OrcaSlicer.app/Contents/Resources/profiles",
-            Path.home() / "Projects" / "OrcaSlicer" / "resources" / "profiles",
-        ]
-    )
+        search.append(binary.parent.parent / "share" / "OrcaSlicer" / "profiles")
+    if sys.platform == "darwin":
+        search.extend(
+            [
+                Path("/Applications/OrcaSlicer.app/Contents/Resources/profiles"),
+                Path.home() / "Applications/OrcaSlicer.app/Contents/Resources/profiles",
+            ]
+        )
+    elif sys.platform == "win32":
+        prog_files = Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+        search.append(prog_files / "OrcaSlicer" / "resources" / "profiles")
+    else:
+        search.extend(
+            [
+                Path("/usr/share/OrcaSlicer/profiles"),
+                Path("/usr/local/share/OrcaSlicer/profiles"),
+                Path("/opt/OrcaSlicer/resources/profiles"),
+            ]
+        )
+    search.append(Path.home() / "Projects" / "OrcaSlicer" / "resources" / "profiles")
     for path in search:
         if path.is_dir():
             return path
@@ -131,11 +167,11 @@ def find_profiles_dir(binary: Path | None = None) -> Path | None:
 
 def resolve_printer_seed(
     printer_spec: str | None = None,
-    vendor: str = "BBL",
+    vendor: str = "Custom",
     filament: str | None = None,
     profiles_dir: Path | None = None,
 ) -> PrinterSeed:
-    """Resolve `--printer "Bambu Lab H2C@0.4"` into a `PrinterSeed` using vendor profiles if available."""
+    """Resolve `--printer '<model>@<nozzle>'` (e.g. 'Voron 2.4 350@0.4') into a `PrinterSeed`."""
     if not printer_spec:
         return PrinterSeed(
             vendor=DEFAULT_PRINTER.vendor,
@@ -416,7 +452,7 @@ def start_session(
     port: int = DEFAULT_PORT,
     token: str | None = None,
     printer: str | None = None,
-    vendor: str = "BBL",
+    vendor: str = "Custom",
     filament: str | None = None,
     cad: bool = False,
     unrestricted_scripts: bool = False,
@@ -437,8 +473,8 @@ def start_session(
     exe = find_orca_binary(binary)
     if not exe:
         raise RuntimeError(
-            "OrcaSlicer binary not found. Install OrcaSlicer Nightly at /Applications/OrcaSlicer.app, "
-            "set ORCA_BIN, or pass --bin <path>."
+            "OrcaSlicer binary not found. Install OrcaSlicer 2.6+ Nightly, "
+            "run `orca-cli init`, set ORCA_BIN, or pass --bin <path>."
         )
 
     existing = load_session(session_path)

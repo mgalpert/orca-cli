@@ -1,4 +1,4 @@
-"""Tests for pure-offline .3mf inspection against real H2C files and synthetic edge cases."""
+"""Tests for pure-offline .3mf inspection against synthetic single- and dual-extruder projects."""
 
 from __future__ import annotations
 
@@ -133,13 +133,13 @@ def test_synthetic_clean_h2c_3mf_passes(tmp_path: Path):
     )
     rep = inspect_3mf(f)
     assert rep["passed"] is True
-    assert rep["is_h2c"] is True
+    assert rep["dual_extruder"] is True
     assert rep["sliced"] is True
     assert rep["plates_count"] == 1
     assert rep["plates"][0]["eta"] == "1h 02m"
     assert rep["plates"][0]["filaments"][0]["nozzle_side"] == "RIGHT"
     assert rep["plates"][0]["gcode_header"]["total_layers"] == 150
-    assert rep["geometry"]["h2c_left_only_x_violations"] == []
+    assert rep["geometry"]["exclusion_zone_violations"] == []
 
 
 def test_h2c_right_nozzle_x_exclusion_zone_violation(tmp_path: Path):
@@ -160,7 +160,7 @@ def test_h2c_right_nozzle_x_exclusion_zone_violation(tmp_path: Path):
     )
     rep_bad = inspect_3mf(bad)
     assert rep_bad["passed"] is False
-    viols = rep_bad["geometry"]["h2c_left_only_x_violations"]
+    viols = rep_bad["geometry"]["exclusion_zone_violations"]
     assert len(viols) == 1
     assert viols[0]["min_x_mm"] == 12.0
     assert viols[0]["limit_mm"] == H2C_LEFT_ONLY_X_MM
@@ -175,7 +175,7 @@ def test_h2c_right_nozzle_x_exclusion_zone_violation(tmp_path: Path):
     )
     rep_ok = inspect_3mf(ok_left)
     assert rep_ok["passed"] is True
-    assert rep_ok["geometry"]["h2c_left_only_x_violations"] == []
+    assert rep_ok["geometry"]["exclusion_zone_violations"] == []
 
 
 def test_gui_reset_audit_and_non_unit_scale_and_unsliced(tmp_path: Path):
@@ -209,7 +209,7 @@ def test_real_h2c_riser_3mf_files():
     plate3 = SCRATCH_RISER_DIR / "Plate3_Middle_Right_Black_RIGHT_h2c.3mf"
     if plate3.is_file():
         rep = inspect_3mf(plate3)
-        assert rep["is_h2c"] is True
+        assert rep["dual_extruder"] is True
         assert rep["sliced"] is True
         assert rep["plates_count"] == 1
         assert rep["settings"]["layer_height"] == "0.28"

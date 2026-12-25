@@ -1,4 +1,4 @@
-"""Pure-offline stdlib .3mf analyzer with Bambu Lab H2C QA audits."""
+"""Pure-offline stdlib .3mf analyzer for OrcaSlicer projects."""
 
 from __future__ import annotations
 
@@ -372,7 +372,7 @@ def _parse_gcode_headers(zf: zipfile.ZipFile) -> dict[str, dict[str, Any]]:
 
 
 def _audit_different_settings(cfg: dict[str, Any], n_filaments: int) -> dict[str, Any]:
-    """Audit `different_settings_to_system` to catch Bambu Studio / OrcaSlicer GUI silent-reset risks."""
+    """Audit `different_settings_to_system` to catch OrcaSlicer GUI silent-reset risks."""
     dts = cfg.get("different_settings_to_system")
     issues: list[str] = []
     warnings: list[str] = []
@@ -422,15 +422,16 @@ def _audit_different_settings(cfg: dict[str, Any], n_filaments: int) -> dict[str
     }
 
 
-def _map_nozzle_side(fmap_tokens: list[str], slot_1based: int) -> str:
-    """Map Bambu H2C `filament_maps` token ('1' -> LEFT, '2' -> RIGHT)."""
+def _map_extruder_slot(fmap_tokens: list[str], slot_1based: int, *, dual_left_right: bool = False) -> str:
+    """Map `filament_maps` token to extruder label (`LEFT`/`RIGHT` for dual-nozzle, else `EXTRUDER_<n>`)."""
     idx = slot_1based - 1
     if 0 <= idx < len(fmap_tokens):
         tok = fmap_tokens[idx]
-        if tok == "1":
-            return "LEFT"
-        if tok == "2":
-            return "RIGHT"
+        if dual_left_right:
+            if tok == "1":
+                return "LEFT"
+            if tok == "2":
+                return "RIGHT"
         return f"EXTRUDER_{tok}"
     return "UNKNOWN"
 
@@ -496,7 +497,10 @@ def inspect_3mf(path: str | Path) -> dict[str, Any]:
             "textured_plate_temp_initial_layer": bed_temps_init,
         }
 
+        nozzle_diameters = cfg.get("nozzle_diameter")
+        is_dual_extruder = isinstance(nozzle_diameters, list) and len(nozzle_diameters) >= 2
         is_h2c = "H2C" in str(cfg.get("printer_model") or "") or "H2C" in str(cfg.get("printer_settings_id") or "")
+        use_left_right = is_dual_extruder or is_h2c
 
         # 2. different_settings_to_system audit
         dts_audit = _audit_different_settings(cfg, n_fil) if cfg else {
@@ -563,7 +567,7 @@ def inspect_3mf(path: str | Path) -> dict[str, Any]:
                     col = f.attrib.get("color") or ""
                     used_g = round(float(f.attrib.get("used_g", 0) or 0), 2)
                     used_m = round(float(f.attrib.get("used_m", 0) or 0), 2)
-                    side = _map_nozzle_side(fmap_tokens, fid)
+                    side = _map_extruder_slot(fmap_tokens, fid, dual_left_right=use_left_right)
                     rec = {
                         "slot": fid,
                         "type": f.attrib.get("type"),
@@ -611,7 +615,7 @@ def inspect_3mf(path: str | Path) -> dict[str, Any]:
                 if len(active_fils) > 1 and not has_switcher:
                     warnings.append(
                         f"Plate {idx_str} is multicolor ({len(active_fils)} active slots) sliced with "
-                        f"has_filament_switcher=false: real H2C Vortek GUI ETA will be higher than CLI ETA."
+                        f"has_filament_switcher=false: real GUI ETA with filament changes may be higher."
                     )
 
                 # H2C X < 25mm Left-only exclusion zone check for objects on this plate
@@ -628,7 +632,7 @@ def inspect_3mf(path: str | Path) -> dict[str, Any]:
                 for oid in set(plate_obj_ids):
                     obj_meta = obj_by_id.get(oid, {})
                     obj_ext = obj_meta.get("extruder")
-                    obj_side = _map_nozzle_side(fmap_tokens, obj_ext) if obj_ext else (
+                    obj_side = _map_extruder_slot(fmap_tokens, obj_ext, dual_left_right=use_left_right) if obj_ext else (
                         "RIGHT" if active_right_only else ("RIGHT" if any_right else "LEFT")
                     )
                     for gitem in geom_by_obj_id.get(oid, []):
@@ -650,7 +654,7 @@ def inspect_3mf(path: str | Path) -> dict[str, Any]:
                             }
                             h2c_exclusion_violations.append(viol)
                             issues.append(
-                                f"H2C EXCLUSION ZONE VIOLATION on Plate {idx_str}: "
+                                f"Dual-nozzle exclusion zone violation on Plate {idx_str}: "
                                 f"'{viol['object_name']}' mapped to RIGHT nozzle has min_x={bb['min_x']}mm "
                                 f"(< {H2C_LEFT_ONLY_X_MM}mm Left-only zone)."
                             )
@@ -680,18 +684,18 @@ def inspect_3mf(path: str | Path) -> dict[str, Any]:
                     }
                 )
 
-        # 7. Anti-warp heuristic for large PLA prints on H2C
+        # 7. Anti-warp heuristic for large PLA prints with high aux fan / low textured bed temp
         has_pla = any("PLA" in str(t).upper() for t in fil_types)
         max_footprint = 0.0
         for item in geom["items"]:
             bb = item.get("bbox_mm")
             if bb:
                 max_footprint = max(max_footprint, bb["size_x"], bb["size_y"])
-        if is_h2c and has_pla and max_footprint >= 150.0:
+        if has_pla and max_footprint >= 150.0:
             if any(str(x).isdigit() and int(str(x)) > 0 for x in aux_fans):
                 warnings.append(
                     f"Anti-warp advisory: large PLA part ({max_footprint:.0f}mm) has Aux Fan > 0% ({aux_fans}); "
-                    f"recommend 0% Aux Fan on H2C to prevent corner lifting."
+                    f"consider lowering or disabling Aux Fan to reduce corner lifting."
                 )
             if any(str(t).isdigit() and int(str(t)) < 60 for t in bed_temps):
                 warnings.append(
@@ -703,7 +707,7 @@ def inspect_3mf(path: str | Path) -> dict[str, Any]:
         "filename": target.name,
         "size_bytes": target.stat().st_size,
         "sliced": sliced,
-        "is_h2c": is_h2c,
+        "dual_extruder": use_left_right,
         "settings": settings_summary,
         "filaments": filaments,
         "plates_count": len(plates_summary) if sliced else len(model_info["plates"]),
@@ -718,7 +722,7 @@ def inspect_3mf(path: str | Path) -> dict[str, Any]:
             "items_count": len(geom["items"]),
             "max_footprint_mm": round(max_footprint, 2),
             "non_unit_scales": geom["non_unit_scales"],
-            "h2c_left_only_x_violations": h2c_exclusion_violations,
+            "exclusion_zone_violations": h2c_exclusion_violations,
         },
         "different_settings_to_system_audit": dts_audit,
         "gcode_files": sorted(gcode_headers.keys()),
@@ -733,7 +737,7 @@ def format_inspect_human(report: dict[str, Any]) -> str:
     s = report["settings"]
     lines = [
         f"=== 3MF INSPECT: {report['filename']} ===",
-        f"Printer:  {s.get('printer_settings_id') or s.get('printer_model') or 'Unknown'} (H2C={report['is_h2c']})",
+        f"Printer:  {s.get('printer_settings_id') or s.get('printer_model') or 'Unknown'}",
         f"Process:  {s.get('print_settings_id') or 'Unknown'} | lh={s.get('layer_height')} | walls={s.get('wall_loops')} | infill={s.get('sparse_infill_density')} {s.get('sparse_infill_pattern')}",
         f"Adhesion: bed={s.get('curr_bed_type')} temp={s.get('textured_plate_temp')} aux_fan={s.get('aux_fan_speed')} brim={s.get('brim_type')}({s.get('brim_width')})",
         f"Summary:  sliced={report['sliced']} | plates={report['plates_count']} | objects={report['objects_count']} | ETA={report['total_eta']} | weight={report['total_weight_g']}g",

@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -12,7 +10,6 @@ from typing import Any
 from orca_cli.catalog import catalog_index
 from orca_cli.inspect3mf import inspect_3mf
 from orca_cli.mcp_client import McpError, OrcaMcpClient
-from orca_cli.qa import BAMBU_STUDIO_BIN
 
 
 def parse_key_value_overrides(items: list[str]) -> dict[str, Any]:
@@ -445,9 +442,7 @@ def capture_screenshot(
 def run_safe_send(
     threemf_path: str | Path,
     *,
-    via: str = "auto",
     dry_run: bool = True,
-    open_app: bool = False,
     confirm: bool = False,
     client: OrcaMcpClient | None = None,
 ) -> dict[str, Any]:
@@ -455,17 +450,9 @@ def run_safe_send(
     target = Path(threemf_path).expanduser().resolve()
     qa_report = inspect_3mf(target)
 
-    resolved_via = via
-    if via == "auto":
-        # Prefer Bambu Studio for Bambu Lab H2C / cloud-bound .3mf handoff when installed
-        if qa_report.get("is_h2c") and BAMBU_STUDIO_BIN.is_file():
-            resolved_via = "bambu-studio"
-        else:
-            resolved_via = "orca"
-
     summary: dict[str, Any] = {
         "file": str(target),
-        "via": resolved_via,
+        "via": "orca",
         "dry_run": dry_run,
         "qa_passed": qa_report["passed"],
         "qa_issues": qa_report["issues"],
@@ -479,46 +466,24 @@ def run_safe_send(
         return summary
 
     if dry_run:
-        if resolved_via == "bambu-studio":
-            summary["action"] = "dry_run"
-            summary["planned_action"] = (
-                f"Would open {target.name} in Bambu Studio (with --open --no-dry-run) "
-                f"for human review and Bambu Cloud / Bambu Handy send."
-            )
-        else:
-            summary["action"] = "dry_run"
-            summary["planned_action"] = (
-                f"Would open {target.name} in OrcaSlicer MCP and open the Send dialog "
-                f"(never clicking Start Print automatically)."
-            )
+        summary["action"] = "dry_run"
+        summary["planned_action"] = (
+            f"Would open {target.name} in OrcaSlicer MCP and open the Send dialog "
+            f"(never clicking Start Print automatically)."
+        )
         return summary
 
-    if resolved_via == "bambu-studio":
-        if not open_app:
-            summary["action"] = "skipped_missing_open_flag"
-            summary["message"] = "Pass --open with --via bambu-studio --no-dry-run to open the file in Bambu Studio."
-            return summary
-        if not BAMBU_STUDIO_BIN.is_file():
-            raise RuntimeError(f"Bambu Studio not found at {BAMBU_STUDIO_BIN}")
-        if sys.platform == "darwin":
-            subprocess.Popen(["open", "-a", "BambuStudio", str(target)])
-        else:
-            subprocess.Popen([str(BAMBU_STUDIO_BIN), str(target)])
-        summary["action"] = "opened_in_bambu_studio"
-        summary["message"] = "Opened .3mf in Bambu Studio for human review. No print command was sent."
-        return summary
-
-    # via == "orca"
     if not confirm:
         summary["action"] = "requires_confirm"
         summary["message"] = (
-            "Safety guard: pass --confirm to open OrcaSlicer's Send dialog (still requires manual human confirmation in GUI; no physical print is started)."
+            "Safety guard: pass --confirm with --no-dry-run to open OrcaSlicer's Send dialog "
+            "(still requires manual human confirmation in GUI; no physical print is started)."
         )
         return summary
     if client is None:
-        raise McpError("Active OrcaSlicer MCP session required for `--via orca --no-dry-run --confirm`.")
+        raise McpError("Active OrcaSlicer MCP session required for `orca-cli send --no-dry-run --confirm`.")
 
-    client.call("project_open", {"path": str(target), "discard_changes": True, "silent": True}, wait=True)
+    open_project_clean(client, target)
     dlg = client.call("printer_send", {"plates": "current"}, wait=False)
     summary["action"] = "opened_orca_send_dialog"
     summary["dialog"] = dlg
